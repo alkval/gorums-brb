@@ -134,13 +134,16 @@ its first Shortfall, Capacity or Resource-stop:
 | 4 | 200 400 600 800 1000 1200 1600 2000 | 100 200 300 400 500 600 800 1000 | 40 80 120 160 200 240 320 400 |
 | 13 | 45 90 135 180 225 270 360 450 | 20 40 60 80 100 120 160 200 | 4 8 12 16 20 24 32 40 |
 
-Refinement then adds up to three rates between the lowest coarse Shortfall and the
-highest coarse rate below it at which every variant passed in every repetition, and a
-confirmation phase repeats selected high-use Shortfall steps with `W` = 16.
+Refinement then adds up to three rates between the lowest coarse stop that validation
+marks as eligible (Resource-stops and Capacity stops with replica timeouts are not) and
+the highest coarse rate below it at which every variant passed in every repetition. A
+confirmation phase then repeats every eight-worker Shortfall step with high worker use
+with `W` = 16.
 
 **One faulty replica (report Section VIII-C).** Bracha and Ready digest; `P` = 4096;
 `W` = 8; three repetitions; rates per replica 200 and 400 (n = 4) and 20 and 40 (n = 13).
-The faulty replica is always the last ID, `n`:
+The faulty replica is always the last ID, `n` (the fault flags default to the last
+replica and enable `-fail-fast` themselves):
 
 | Condition | `FAULT_FLAGS` |
 |---|---|
