@@ -66,6 +66,94 @@ are limited to 1 MiB. Restart the entire group between runs.
 - `cmd/brb/`: terminal demo and benchmark modes.
 - `proto/brb/v1/`: service definitions and generated bindings.
 
+## Reproducing the report's experiments
+
+All results in the report come from the tag `v1.0-eval`. Build that version and the
+Gorums `sweep` tool, create credentials, then run each experiment's command list.
+`HOSTS` is a sweep host pattern (for example `node[1-13]`) and `SSH_CONFIG` an SSH
+config that reaches those hosts; neither is published here.
+
+### 1. Build
+
+```sh
+git checkout v1.0-eval
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o bin/brb-linux-amd64 ./cmd/brb
+go build -o bin/brb ./cmd/brb
+# sweep from Gorums v0.12.0 (benchkit's go.mod uses a local replace, so build it in a checkout)
+git clone --depth 1 --branch v0.12.0 https://github.com/relab/gorums ../gorums-v0.12.0
+(cd ../gorums-v0.12.0/benchkit && go build -o "$OLDPWD/bin/sweep" ./cmd/sweep)
+```
+
+### 2. Credentials (TLS)
+
+```sh
+bin/brb -mode=certs -out creds -peers "$ADDRESSES" -validity 96h
+```
+
+`ADDRESSES` lists the replicas as `ip:9000`, comma-separated, in ID order (the certificates contain each replica's IP address). Copy only
+`creds/node-<id>/` to `/tmp/brb-node` on replica `<id>` (directory mode 700, files 600),
+and keep `creds/ca-key.pem` on the provisioning machine. Before the runs:
+
+```sh
+bin/sweep -hosts "$HOSTS" -config "$SSH_CONFIG" -check -port 9000 -remote-dir /tmp
+```
+
+### 3. One run
+
+Every run in every experiment is one `sweep` call of this form:
+
+```sh
+bin/sweep -hosts "$HOSTS" -config "$SSH_CONFIG" -binary bin/brb-linux-amd64 \
+  -benchmarks "$BENCH" -n "$N" -workers "$W" -payload "$P" -duration 30s -reps 1 \
+  -rate "$RATE" -trim 1s -verbose -stats-mode exact \
+  -extra-args "-mode=bench -tls-dir=/tmp/brb-node $VARIANT_FLAG $FAULT_FLAGS -diag-interval=1s -guard-heap-objects=2147483648 -guard-goroutines=50000" \
+  -port 9000 -remote-dir /tmp -fd-limit 0 -outdir results/"$EXPERIMENT" -sweep "$LABEL"
+```
+
+| Variant | `BENCH` | `VARIANT_FLAG` |
+|---|---|---|
+| Bracha | `BrachaLocalDelivery` | (none) |
+| Ready digest | `BrachaDigestLocalDelivery` | `-ready-digest` |
+| Optimistic | `OptimisticLocalDelivery` | `-optimistic` |
+
+`RATE` is the offered rate per replica in broadcasts/s.
+
+### 4. The three experiments
+
+**Equal load (report Section VIII-A).** All three variants; `N` = 4 and 13; `P` = 256,
+4096 and 16384; `W` = `1,2` (both worker counts in one call); five repetitions with rotating variant order; no fault
+flags. Rates per replica: n = 4: 400, 200, 80 broadcasts/s; n = 13: 90, 40, 8 broadcasts/s
+(for 256 B, 4 KiB and 16 KiB).
+
+**Rising load (report Section VIII-B).** All three variants; `W` = 8; three repetitions;
+add `-diag-net` to the extra arguments. Coarse rates per replica, stopping a ladder at
+its first Shortfall, Capacity or Resource-stop:
+
+| n | 256 B | 4 KiB | 16 KiB |
+|---|---|---|---|
+| 4 | 200 400 600 800 1000 1200 1600 2000 | 100 200 300 400 500 600 800 1000 | 40 80 120 160 200 240 320 400 |
+| 13 | 45 90 135 180 225 270 360 450 | 20 40 60 80 100 120 160 200 | 4 8 12 16 20 24 32 40 |
+
+Refinement then adds up to three rates between the lowest coarse Shortfall and the
+highest coarse rate below it at which every variant passed in every repetition, and a
+confirmation phase repeats selected high-use Shortfall steps with `W` = 16.
+
+**One faulty replica (report Section VIII-C).** Bracha and Ready digest; `P` = 4096;
+`W` = 8; three repetitions; rates per replica 200 and 400 (n = 4) and 20 and 40 (n = 13).
+The faulty replica is always the last ID, `n`:
+
+| Condition | `FAULT_FLAGS` |
+|---|---|
+| Control | `-fail-fast -idle-node=$N` |
+| Crash | `-fault-kill-after=10s` |
+| Wrong-value Echo | `-fault=wrong-echo` |
+| Equivocation (lower rate only) | `-fault=equivocate` |
+
+### 5. Cleanup
+
+Remove `/tmp/brb-node` from every replica and the local `creds/`, then run the
+`sweep -check` command again.
+
 ## License
 
 Original code is licensed under [MIT](LICENSE). Dependencies retain their
