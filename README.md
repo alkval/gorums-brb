@@ -152,6 +152,12 @@ replica and enable `-fail-fast` themselves):
 | Wrong-value Echo | `-fault=wrong-echo` |
 | Equivocation (lower rate only) | `-fault=equivocate` |
 
+These commands produce the raw logs and results under `results/`. The scripts that
+classified each run (Pass, Shortfall, Capacity, Resource-stop or Invalid, as defined in
+the report), chose the refinement and confirmation steps, and computed the report's
+tables and figures are tied to the cluster used for the report and are not included in
+this repository.
+
 ### 5. Cleanup
 
 Remove `/tmp/brb-node` from every replica and the local `creds/`, then run the
